@@ -1,0 +1,640 @@
+
+instrument {
+    name = "QMS REVERSAL INTELLIGENCE FUSION PRO 5S",
+    short_name = "QMS FUSION PRO",
+    icon = "indicators:ATR",
+    overlay = true
+}
+
+-- =====================================================
+-- 1. CONFIGURACOES
+-- =====================================================
+
+input_group {
+    "REJEICAO DE CANDLE",
+
+    pavio_minimo = input(45, "Pavio minimo (%)", input.integer, 20, 90),
+    corpo_maximo = input(45, "Corpo maximo (%)", input.integer, 10, 80),
+    fechamento_minimo = input(60, "Fechamento minimo (%)", input.integer, 50, 90),
+    diferenca_pavios = input(10, "Diferenca entre pavios (%)", input.integer, 0, 50)
+}
+
+input_group {
+    "TENDENCIA EMA",
+
+    periodo_rapido = input(5, "EMA rapida", input.integer, 1, 50),
+    periodo_lento = input(13, "EMA lenta", input.integer, 2, 100),
+    periodo_sma = input(10, "SMA contexto", input.integer, 2, 50)
+}
+
+input_group {
+    "ESTRUTURA DO MERCADO",
+
+    periodo_estrutura = input(20, "Suporte e resistencia", input.integer, 5, 100),
+    periodo_busca = input(30, "Busca de topos e fundos", input.integer, 10, 100),
+    distancia_pivos = input(5, "Distancia dos pivos", input.integer, 3, 15),
+    tolerancia_pivos = input(0.15, "Tolerancia dos pivos (%)", input.double, 0.05, 1.00)
+}
+
+input_group {
+    "FILTRO ATR",
+
+    periodo_atr = input(14, "Periodo ATR", input.integer, 2, 100),
+    tamanho_minimo = input(0.50, "Tamanho minimo da rejeicao ATR", input.double, 0.10, 2.0),
+    fator_proximidade = input(0.25, "Proximidade ATR", input.double, 0.05, 1.00)
+}
+
+input_group {
+    "INTELIGENCIA DE PERNADA",
+
+    alvo_minimo_atr = input(3.0, "Espaco minimo para alvo ATR", input.double, 1.0, 6.0),
+
+    movimento_minimo = input(1.0, "Movimento minimo de confirmacao ATR", input.double, 0.5, 5.0),
+
+    validade_setup = input(20, "Validade do setup em velas", input.integer, 3, 50),
+
+    tolerancia_invalidez = input(0.25, "Invalidez ATR", input.double, 0.05, 1.0)
+}
+
+input_group {
+    "PONTUACAO INTELIGENTE",
+
+    pontuacao_minima = input(4, "Pontuacao minima reversao", input.integer, 3, 6),
+
+    pontuacao_alvo = input(4, "Pontuacao alvo longo", input.integer, 3, 6),
+
+    usar_contexto_sma = input(1, "Usar contexto SMA", input.integer, 0, 1)
+}
+
+input_group {
+    "CORES",
+
+    cor_call = input {
+        default = "#00C853",
+        type = input.color
+    },
+
+    cor_put = input {
+        default = "#F44336",
+        type = input.color
+    },
+
+    cor_alta = input {
+        default = "#00C853",
+        type = input.color
+    },
+
+    cor_baixa = input {
+        default = "#F44336",
+        type = input.color
+    },
+
+    cor_neutra = input {
+        default = "#808080",
+        type = input.color
+    }
+}
+
+-- =====================================================
+-- 2. MEDIAS EXPONENCIAIS
+-- =====================================================
+
+ema_rapida = ema(close, periodo_rapido)
+ema_lenta = ema(close, periodo_lento)
+
+sma_contexto = sma(close, periodo_sma)
+
+tendencia_alta =
+    ema_rapida > ema_lenta
+
+tendencia_baixa =
+    ema_rapida < ema_lenta
+
+-- =====================================================
+-- 3. ATR E VOLATILIDADE
+-- =====================================================
+
+atr_atual = atr(periodo_atr)
+
+volatilidade = max(
+    atr_atual,
+    max(abs(close) * 0.00001, 0.0000001)
+)
+
+faixa_proximidade =
+    volatilidade * fator_proximidade
+
+distancia_alvo =
+    volatilidade * alvo_minimo_atr
+
+-- =====================================================
+-- 4. ESTRUTURA DE ALVO LONGO
+-- =====================================================
+
+resistencia_alvo =
+    highest(high[1], periodo_estrutura * 3)
+
+suporte_alvo =
+    lowest(low[1], periodo_estrutura * 3)
+
+espaco_alta =
+    resistencia_alvo - close
+
+espaco_baixa =
+    close - suporte_alvo
+
+espaco_alta_livre =
+    resistencia_alvo <= close or
+    espaco_alta >= distancia_alvo
+
+espaco_baixa_livre =
+    suporte_alvo >= close or
+    espaco_baixa >= distancia_alvo
+
+-- =====================================================
+-- 5. INCLINACAO DAS MEDIAS
+-- =====================================================
+
+inclinacao_alta_rapida =
+    ema_rapida > ema_rapida[3] and
+    (ema_rapida - ema_rapida[3]) >=
+    volatilidade * 0.05
+
+inclinacao_baixa_rapida =
+    ema_rapida < ema_rapida[3] and
+    (ema_rapida[3] - ema_rapida) >=
+    volatilidade * 0.05
+
+inclinacao_alta_lenta =
+    ema_lenta > ema_lenta[3] and
+    (ema_lenta - ema_lenta[3]) >=
+    volatilidade * 0.02
+
+inclinacao_baixa_lenta =
+    ema_lenta < ema_lenta[3] and
+    (ema_lenta[3] - ema_lenta) >=
+    volatilidade * 0.02
+
+separacao_ema =
+    abs(ema_rapida - ema_lenta)
+
+separacao_anterior =
+    abs(ema_rapida[1] - ema_lenta[1])
+
+separacao_alta =
+    tendencia_alta and
+    separacao_ema > volatilidade * 0.10 and
+    separacao_ema > separacao_anterior
+
+separacao_baixa =
+    tendencia_baixa and
+    separacao_ema > volatilidade * 0.10 and
+    separacao_ema > separacao_anterior
+
+-- =====================================================
+-- 6. IMPULSO E EXPANSAO
+-- =====================================================
+
+impulso_alta =
+    close > close[1] and
+    close > open
+
+impulso_baixa =
+    close < close[1] and
+    close < open
+
+expansao_volatilidade =
+    atr_atual > atr_atual[3]
+
+-- =====================================================
+-- 7. INTELIGENCIA DE ALVO LONGO
+-- =====================================================
+
+pontos_alvo_alta =
+    iff(tendencia_alta, 1, 0) +
+    iff(inclinacao_alta_rapida, 1, 0) +
+    iff(inclinacao_alta_lenta, 1, 0) +
+    iff(separacao_alta, 1, 0) +
+    iff(impulso_alta, 1, 0) +
+    iff(expansao_volatilidade, 1, 0)
+
+pontos_alvo_baixa =
+    iff(tendencia_baixa, 1, 0) +
+    iff(inclinacao_baixa_rapida, 1, 0) +
+    iff(inclinacao_baixa_lenta, 1, 0) +
+    iff(separacao_baixa, 1, 0) +
+    iff(impulso_baixa, 1, 0) +
+    iff(expansao_volatilidade, 1, 0)
+
+previsao_alvo_alta =
+    pontos_alvo_alta >= pontuacao_alvo and
+    tendencia_alta and
+    inclinacao_alta_rapida and
+    inclinacao_alta_lenta and
+    espaco_alta_livre
+
+previsao_alvo_baixa =
+    pontos_alvo_baixa >= pontuacao_alvo and
+    tendencia_baixa and
+    inclinacao_baixa_rapida and
+    inclinacao_baixa_lenta and
+    espaco_baixa_livre
+
+-- =====================================================
+-- 8. COLORACAO DAS MEDIAS
+-- =====================================================
+
+cor_media = iff(
+    previsao_alvo_alta,
+    cor_alta,
+    iff(
+        previsao_alvo_baixa,
+        cor_baixa,
+        cor_neutra
+    )
+)
+
+plot(
+    ema_lenta,
+    "EMA LENTA INTELIGENTE",
+    cor_media,
+    2
+)
+
+plot(
+    ema_rapida,
+    "EMA RAPIDA INTELIGENTE",
+    cor_media,
+    1
+)
+
+-- =====================================================
+-- 9. ESTRUTURA DO CANDLE
+-- =====================================================
+
+amplitude = max(
+    high - low,
+    0.0000001
+)
+
+corpo = abs(close - open)
+
+pavio_superior =
+    high - max(open, close)
+
+pavio_inferior =
+    min(open, close) - low
+
+percentual_corpo =
+    corpo / amplitude * 100
+
+percentual_pavio_superior =
+    pavio_superior / amplitude * 100
+
+percentual_pavio_inferior =
+    pavio_inferior / amplitude * 100
+
+posicao_fechamento =
+    (close - low) / amplitude * 100
+
+vela_valida =
+    amplitude >= volatilidade * tamanho_minimo
+
+-- =====================================================
+-- 10. REJEICAO DE TOPO E FUNDO
+-- =====================================================
+
+rejeicao_topo =
+    percentual_pavio_superior >= pavio_minimo and
+    percentual_corpo <= corpo_maximo and
+    percentual_pavio_superior >=
+    percentual_pavio_inferior + diferenca_pavios and
+    posicao_fechamento <=
+    (100 - fechamento_minimo) and
+    close < open and
+    vela_valida
+
+rejeicao_fundo =
+    percentual_pavio_inferior >= pavio_minimo and
+    percentual_corpo <= corpo_maximo and
+    percentual_pavio_inferior >=
+    percentual_pavio_superior + diferenca_pavios and
+    posicao_fechamento >= fechamento_minimo and
+    close > open and
+    vela_valida
+
+-- =====================================================
+-- 11. SUPORTE E RESISTENCIA
+-- =====================================================
+
+resistencia =
+    highest(high[1], periodo_estrutura)
+
+suporte =
+    lowest(low[1], periodo_estrutura)
+
+perto_resistencia =
+    high >= resistencia - faixa_proximidade
+
+perto_suporte =
+    low <= suporte + faixa_proximidade
+
+plot(
+    resistencia,
+    "RESISTENCIA",
+    cor_neutra,
+    1
+)
+
+plot(
+    suporte,
+    "SUPORTE",
+    cor_neutra,
+    1
+)
+
+-- =====================================================
+-- 12. TOPOS E FUNDOS DUPLOS
+-- =====================================================
+
+pivo_topo =
+    high[2] > high[3] and
+    high[2] >= high[1] and
+    high[2] >= high
+
+pivo_fundo =
+    low[2] < low[3] and
+    low[2] <= low[1] and
+    low[2] <= low
+
+topo_anterior =
+    highest(
+        high[distancia_pivos + 3],
+        periodo_busca
+    )
+
+fundo_anterior =
+    lowest(
+        low[distancia_pivos + 3],
+        periodo_busca
+    )
+
+distancia_topo =
+    abs(high[2] - topo_anterior) /
+    max(abs(topo_anterior), 0.0000001) * 100
+
+distancia_fundo =
+    abs(low[2] - fundo_anterior) /
+    max(abs(fundo_anterior), 0.0000001) * 100
+
+topo_duplo =
+    pivo_topo and
+    distancia_topo <= tolerancia_pivos
+
+fundo_duplo =
+    pivo_fundo and
+    distancia_fundo <= tolerancia_pivos
+
+resistencia_dupla = make_series()
+suporte_duplo = make_series()
+
+if topo_duplo then
+    resistencia_dupla:set(high[2])
+else
+    resistencia_dupla:set(resistencia_dupla[1])
+end
+
+if fundo_duplo then
+    suporte_duplo:set(low[2])
+else
+    suporte_duplo:set(suporte_duplo[1])
+end
+
+plot(
+    resistencia_dupla,
+    "TOPO DUPLO",
+    cor_put,
+    1
+)
+
+plot(
+    suporte_duplo,
+    "FUNDO DUPLO",
+    cor_call,
+    1
+)
+
+-- =====================================================
+-- 13. CONTEXTO E PERDA DE FORCA
+-- =====================================================
+
+contexto_alta =
+    close[1] > sma_contexto[1]
+
+contexto_baixa =
+    close[1] < sma_contexto[1]
+
+perda_forca_alta =
+    ema_rapida < ema_rapida[1]
+
+perda_forca_baixa =
+    ema_rapida > ema_rapida[1]
+
+-- =====================================================
+-- 14. PONTUACAO DE REVERSAO
+-- =====================================================
+
+pontos_put =
+    iff(perto_resistencia, 1, 0) +
+    iff(topo_duplo, 1, 0) +
+    iff(tendencia_alta, 1, 0) +
+    iff(perda_forca_alta, 1, 0) +
+    iff(
+        usar_contexto_sma == 1 and contexto_alta,
+        1,
+        0
+    ) +
+    iff(espaco_baixa_livre, 1, 0)
+
+pontos_call =
+    iff(perto_suporte, 1, 0) +
+    iff(fundo_duplo, 1, 0) +
+    iff(tendencia_baixa, 1, 0) +
+    iff(perda_forca_baixa, 1, 0) +
+    iff(
+        usar_contexto_sma == 1 and contexto_baixa,
+        1,
+        0
+    ) +
+    iff(espaco_alta_livre, 1, 0)
+
+-- =====================================================
+-- 15. CANDIDATOS DE REVERSAO
+-- =====================================================
+
+candidato_put =
+    rejeicao_topo and
+    pontos_put >= pontuacao_minima and
+    (perto_resistencia or topo_duplo) and
+    espaco_baixa_livre
+
+candidato_call =
+    rejeicao_fundo and
+    pontos_call >= pontuacao_minima and
+    (perto_suporte or fundo_duplo) and
+    espaco_alta_livre
+
+-- =====================================================
+-- 16. MEMORIA PUT
+-- =====================================================
+
+estado_put = make_series()
+topo_memoria = make_series()
+fundo_rejeicao_put = make_series()
+atr_memoria_put = make_series()
+idade_put = make_series()
+
+sinal_put =
+    estado_put[1] == 1 and
+    close < fundo_rejeicao_put[1] and
+    (topo_memoria[1] - close) >=
+    atr_memoria_put[1] * movimento_minimo
+
+invalida_put =
+    estado_put[1] == 1 and
+    high >
+    (topo_memoria[1] +
+    atr_memoria_put[1] * tolerancia_invalidez)
+
+expira_put =
+    estado_put[1] == 1 and
+    idade_put[1] >= validade_setup
+
+if estado_put[1] == 1 then
+
+    if sinal_put or invalida_put or expira_put then
+
+        estado_put:set(0)
+        topo_memoria:set(topo_memoria[1])
+        fundo_rejeicao_put:set(fundo_rejeicao_put[1])
+        atr_memoria_put:set(atr_memoria_put[1])
+        idade_put:set(0)
+
+    else
+
+        estado_put:set(1)
+        topo_memoria:set(topo_memoria[1])
+        fundo_rejeicao_put:set(fundo_rejeicao_put[1])
+        atr_memoria_put:set(atr_memoria_put[1])
+        idade_put:set(idade_put[1] + 1)
+
+    end
+
+elseif candidato_put then
+
+    estado_put:set(1)
+    topo_memoria:set(high)
+    fundo_rejeicao_put:set(low)
+    atr_memoria_put:set(volatilidade)
+    idade_put:set(0)
+
+else
+
+    estado_put:set(0)
+    topo_memoria:set(topo_memoria[1])
+    fundo_rejeicao_put:set(fundo_rejeicao_put[1])
+    atr_memoria_put:set(atr_memoria_put[1])
+    idade_put:set(0)
+
+end
+
+-- =====================================================
+-- 17. MEMORIA CALL
+-- =====================================================
+
+estado_call = make_series()
+fundo_memoria = make_series()
+topo_rejeicao_call = make_series()
+atr_memoria_call = make_series()
+idade_call = make_series()
+
+sinal_call =
+    estado_call[1] == 1 and
+    close > topo_rejeicao_call[1] and
+    (close - fundo_memoria[1]) >=
+    atr_memoria_call[1] * movimento_minimo
+
+invalida_call =
+    estado_call[1] == 1 and
+    low <
+    (fundo_memoria[1] -
+    atr_memoria_call[1] * tolerancia_invalidez)
+
+expira_call =
+    estado_call[1] == 1 and
+    idade_call[1] >= validade_setup
+
+if estado_call[1] == 1 then
+
+    if sinal_call or invalida_call or expira_call then
+
+        estado_call:set(0)
+        fundo_memoria:set(fundo_memoria[1])
+        topo_rejeicao_call:set(topo_rejeicao_call[1])
+        atr_memoria_call:set(atr_memoria_call[1])
+        idade_call:set(0)
+
+    else
+
+        estado_call:set(1)
+        fundo_memoria:set(fundo_memoria[1])
+        topo_rejeicao_call:set(topo_rejeicao_call[1])
+        atr_memoria_call:set(atr_memoria_call[1])
+        idade_call:set(idade_call[1] + 1)
+
+    end
+
+elseif candidato_call then
+
+    estado_call:set(1)
+    fundo_memoria:set(low)
+    topo_rejeicao_call:set(high)
+    atr_memoria_call:set(volatilidade)
+    idade_call:set(0)
+
+else
+
+    estado_call:set(0)
+    fundo_memoria:set(fundo_memoria[1])
+    topo_rejeicao_call:set(topo_rejeicao_call[1])
+    atr_memoria_call:set(atr_memoria_call[1])
+    idade_call:set(0)
+
+end
+
+-- =====================================================
+-- 18. SETAS DE REVERSAO CONFIRMADA
+-- =====================================================
+
+plot_shape(
+    sinal_call,
+    "CALL - REVERSAO FORTE CONFIRMADA",
+    shape_style.arrowup,
+    shape_size.large,
+    cor_call,
+    shape_location.belowbar
+)
+
+plot_shape(
+    sinal_put,
+    "PUT - REVERSAO FORTE CONFIRMADA",
+    shape_style.arrowdown,
+    shape_size.large,
+    cor_put,
+    shape_location.abovebar
+)
+
+-- =====================================================
+-- FIM
+-- QMS REVERSAL INTELLIGENCE FUSION PRO 5S
+-- =====================================================
