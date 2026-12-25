@@ -1,0 +1,345 @@
+
+instrument {
+    name = "QMS NEURAL CONTINUATION PRO 5S",
+    short_name = "QMS NEURAL CONT PRO",
+    icon = "indicators:ATR",
+    overlay = true
+}
+
+-- =====================================================
+-- 1. CONFIGURACOES
+-- =====================================================
+
+input_group {
+    "TENDENCIA",
+
+    periodo_rapido = input(5, "EMA rapida", input.integer, 2, 30),
+    periodo_lento = input(13, "EMA lenta", input.integer, 3, 50),
+    periodo_contexto = input(10, "SMA contexto", input.integer, 2, 50)
+}
+
+input_group {
+    "CONTINUACAO",
+
+    periodo_estrutura = input(20, "Estrutura", input.integer, 5, 100),
+    periodo_atr = input(14, "Periodo ATR", input.integer, 5, 50),
+
+    corpo_minimo = input(40, "Corpo minimo (%)", input.integer, 10, 90),
+    fechamento_forte = input(70, "Fechamento forte (%)", input.integer, 50, 95),
+
+    tolerancia_retracao = input(0.30, "Tolerancia retracao ATR", input.double, 0.05, 1.0)
+}
+
+input_group {
+    "FILTRO DE QUALIDADE",
+
+    pontuacao_minima = input(75, "Pontuacao minima", input.integer, 50, 100),
+    intervalo_sinais = input(3, "Intervalo entre sinais", input.integer, 1, 20)
+}
+
+input_group {
+    "CORES",
+
+    cor_alta = input {
+        default = "#00C853",
+        type = input.color
+    },
+
+    cor_baixa = input {
+        default = "#F44336",
+        type = input.color
+    },
+
+    cor_neutra = input {
+        default = "#808080",
+        type = input.color
+    }
+}
+
+-- =====================================================
+-- 2. TENDENCIA PRINCIPAL
+-- =====================================================
+
+ema_rapida = ema(close, periodo_rapido)
+ema_lenta = ema(close, periodo_lento)
+sma_contexto = sma(close, periodo_contexto)
+
+tendencia_alta =
+    ema_rapida > ema_lenta
+
+tendencia_baixa =
+    ema_rapida < ema_lenta
+
+inclinacao_alta =
+    ema_rapida > ema_rapida[3] and
+    ema_lenta > ema_lenta[3]
+
+inclinacao_baixa =
+    ema_rapida < ema_rapida[3] and
+    ema_lenta < ema_lenta[3]
+
+contexto_alta =
+    close > sma_contexto
+
+contexto_baixa =
+    close < sma_contexto
+
+-- =====================================================
+-- 3. VOLATILIDADE
+-- =====================================================
+
+atr_atual = atr(periodo_atr)
+
+volatilidade = max(
+    atr_atual,
+    max(abs(close) * 0.00001, 0.0000001)
+)
+
+amplitude = max(
+    high - low,
+    0.0000001
+)
+
+corpo = abs(close - open)
+
+percentual_corpo =
+    corpo / amplitude * 100
+
+posicao_fechamento =
+    (close - low) / amplitude * 100
+
+candle_alta = close > open
+candle_baixa = close < open
+
+candle_forte_alta =
+    candle_alta and
+    percentual_corpo >= corpo_minimo and
+    posicao_fechamento >= fechamento_forte
+
+candle_forte_baixa =
+    candle_baixa and
+    percentual_corpo >= corpo_minimo and
+    posicao_fechamento <= (100 - fechamento_forte)
+
+-- =====================================================
+-- 4. PRESSAO DE MERCADO
+-- =====================================================
+
+momentum_alta =
+    close > close[1] and
+    close[1] >= close[2]
+
+momentum_baixa =
+    close < close[1] and
+    close[1] <= close[2]
+
+pressao_alta =
+    candle_alta and
+    posicao_fechamento >= 65 and
+    percentual_corpo >= 30
+
+pressao_baixa =
+    candle_baixa and
+    posicao_fechamento <= 35 and
+    percentual_corpo >= 30
+
+-- =====================================================
+-- 5. RETRACAO E RETOMADA
+-- =====================================================
+
+retracao_alta =
+    low <= ema_rapida +
+    volatilidade * tolerancia_retracao and
+    close > ema_rapida and
+    close > open
+
+retracao_baixa =
+    high >= ema_rapida -
+    volatilidade * tolerancia_retracao and
+    close < ema_rapida and
+    close < open
+
+retomada_alta =
+    retracao_alta and
+    close > close[1]
+
+retomada_baixa =
+    retracao_baixa and
+    close < close[1]
+
+-- =====================================================
+-- 6. ESTRUTURA DO MERCADO
+-- =====================================================
+
+resistencia =
+    highest(high[1], periodo_estrutura)
+
+suporte =
+    lowest(low[1], periodo_estrutura)
+
+rompimento_alta =
+    close > resistencia
+
+rompimento_baixa =
+    close < suporte
+
+espaco_alta =
+    close < resistencia -
+    volatilidade * 0.15
+
+espaco_baixa =
+    close > suporte +
+    volatilidade * 0.15
+
+-- =====================================================
+-- 7. PADROES DE CONTINUACAO
+-- =====================================================
+
+padrao_alta =
+    tendencia_alta and
+    inclinacao_alta and
+    contexto_alta and
+    close > ema_rapida and
+    (momentum_alta or retomada_alta or rompimento_alta)
+
+padrao_baixa =
+    tendencia_baixa and
+    inclinacao_baixa and
+    contexto_baixa and
+    close < ema_rapida and
+    (momentum_baixa or retomada_baixa or rompimento_baixa)
+
+-- =====================================================
+-- 8. PONTUACAO DE CONTINUACAO
+-- =====================================================
+
+pontos_alta =
+    iff(tendencia_alta, 15, 0) +
+    iff(inclinacao_alta, 15, 0) +
+    iff(contexto_alta, 10, 0) +
+    iff(candle_forte_alta, 15, 0) +
+    iff(momentum_alta, 10, 0) +
+    iff(pressao_alta, 10, 0) +
+    iff(retomada_alta, 10, 0) +
+    iff(rompimento_alta, 10, 0) +
+    iff(espaco_alta, 5, 0)
+
+pontos_baixa =
+    iff(tendencia_baixa, 15, 0) +
+    iff(inclinacao_baixa, 15, 0) +
+    iff(contexto_baixa, 10, 0) +
+    iff(candle_forte_baixa, 15, 0) +
+    iff(momentum_baixa, 10, 0) +
+    iff(pressao_baixa, 10, 0) +
+    iff(retomada_baixa, 10, 0) +
+    iff(rompimento_baixa, 10, 0) +
+    iff(espaco_baixa, 5, 0)
+
+-- =====================================================
+-- 9. FILTRO FINAL
+-- =====================================================
+
+qualidade_alta =
+    padrao_alta and
+    pontos_alta >= pontuacao_minima and
+    pontos_alta > pontos_baixa
+
+qualidade_baixa =
+    padrao_baixa and
+    pontos_baixa >= pontuacao_minima and
+    pontos_baixa > pontos_alta
+
+-- =====================================================
+-- 10. CONTROLE DE SINAIS
+-- =====================================================
+
+idade_sinal = make_series()
+
+idade_sinal:set(
+    iff(
+        idade_sinal[1] == nil,
+        intervalo_sinais,
+        min(
+            idade_sinal[1] + 1,
+            intervalo_sinais
+        )
+    )
+)
+
+pode_sinal =
+    idade_sinal[1] >= intervalo_sinais
+
+gatilho_alta =
+    qualidade_alta and
+    qualidade_alta[1] == false
+
+gatilho_baixa =
+    qualidade_baixa and
+    qualidade_baixa[1] == false
+
+sinal_call =
+    gatilho_alta and
+    pode_sinal
+
+sinal_put =
+    gatilho_baixa and
+    pode_sinal
+
+if sinal_call or sinal_put then
+    idade_sinal:set(0)
+end
+
+-- =====================================================
+-- 11. CORES DAS MEDIAS
+-- =====================================================
+
+cor_tendencia = iff(
+    tendencia_alta and inclinacao_alta,
+    cor_alta,
+    iff(
+        tendencia_baixa and inclinacao_baixa,
+        cor_baixa,
+        cor_neutra
+    )
+)
+
+plot(
+    ema_lenta,
+    "EMA LENTA - DIRECAO",
+    cor_tendencia,
+    3
+)
+
+plot(
+    ema_rapida,
+    "EMA RAPIDA - DIRECAO",
+    cor_tendencia,
+    2
+)
+
+-- =====================================================
+-- 12. SETAS DE CONTINUACAO
+-- =====================================================
+
+plot_shape(
+    sinal_call,
+    "CONTINUACAO DE ALTA",
+    shape_style.arrowup,
+    shape_size.large,
+    cor_alta,
+    shape_location.belowbar
+)
+
+plot_shape(
+    sinal_put,
+    "CONTINUACAO DE BAIXA",
+    shape_style.arrowdown,
+    shape_size.large,
+    cor_baixa,
+    shape_location.abovebar
+)
+
+-- =====================================================
+-- FIM
+-- QMS NEURAL CONTINUATION PRO 5S
+-- =====================================================
