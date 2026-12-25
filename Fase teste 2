@@ -1,0 +1,356 @@
+
+instrument {
+    name = "QMS SUPPORT RESISTANCE PRO 5S V6",
+    short_name = "QMS SUP RES V6",
+    icon = "indicators:ATR",
+    overlay = true
+}
+
+-- ==========================================
+-- 1. ESTRUTURA
+-- ==========================================
+
+input_group {
+    "ESTRUTURA",
+
+    periodo = input(12, "Periodo estrutural", input.integer, 3, 100),
+
+    periodo_atr = input(14, "Periodo ATR", input.integer, 5, 50)
+}
+
+-- ==========================================
+-- 2. REJEICAO
+-- ==========================================
+
+input_group {
+    "FILTROS DE REJEICAO",
+
+    proximidade = input(0.80, "Proximidade ATR", input.double, 0.05, 2.0),
+
+    pavio_minimo = input(8, "Pavio minimo (%)", input.integer, 1, 90),
+
+    corpo_minimo = input(5, "Corpo minimo (%)", input.integer, 1, 90),
+
+    fechamento = input(50, "Fechamento minimo (%)", input.integer, 50, 95)
+}
+
+-- ==========================================
+-- 3. ROMPIMENTO
+-- ==========================================
+
+input_group {
+    "INTELIGENCIA DE ROMPIMENTO",
+
+    distancia_pressao = input(1.0, "Distancia ATR", input.double, 0.10, 2.0),
+
+    corpo_rompimento = input(25, "Corpo minimo (%)", input.integer, 5, 90),
+
+    fechamento_rompimento = input(60, "Fechamento direcional (%)", input.integer, 50, 95),
+
+    pavio_contrario = input(45, "Pavio contrario maximo (%)", input.integer, 5, 90)
+}
+
+-- ==========================================
+-- 4. CORES
+-- ==========================================
+
+input_group {
+    "CORES",
+
+    cor_compra = input {
+        default = "#00C853",
+        type = input.color
+    },
+
+    cor_venda = input {
+        default = "#F44336",
+        type = input.color
+    },
+
+    cor_suporte = input {
+        default = "#00C853",
+        type = input.color
+    },
+
+    cor_resistencia = input {
+        default = "#F44336",
+        type = input.color
+    },
+
+    cor_pressao_alta = input {
+        default = "#2196FF",
+        type = input.color
+    },
+
+    cor_pressao_baixa = input {
+        default = "#FF9800",
+        type = input.color
+    },
+
+    cor_confirmacao_alta = input {
+        default = "#00E5FF",
+        type = input.color
+    },
+
+    cor_confirmacao_baixa = input {
+        default = "#FF5722",
+        type = input.color
+    }
+}
+
+-- ==========================================
+-- 5. CALCULO DO ATR
+-- ==========================================
+
+atr_atual = atr(periodo_atr)
+
+seguranca = max(
+    atr_atual,
+    max(abs(close) * 0.00001, 0.0000001)
+)
+
+-- ==========================================
+-- 6. TOPO E FUNDO ESTRUTURAL
+-- ==========================================
+
+resistencia = highest(high[1], periodo)
+
+suporte = lowest(low[1], periodo)
+
+-- ==========================================
+-- 7. DESENHO DOS NIVEIS
+-- ==========================================
+
+plot(
+    resistencia,
+    "RESISTENCIA ESTRUTURAL",
+    cor_resistencia,
+    2
+)
+
+plot(
+    suporte,
+    "SUPORTE ESTRUTURAL",
+    cor_suporte,
+    2
+)
+
+-- ==========================================
+-- 8. ANALISE DOS CANDLES
+-- ==========================================
+
+amplitude = max(high - low, 0.0000001)
+
+corpo = abs(close - open)
+
+pavio_inferior = min(open, close) - low
+
+pavio_superior = high - max(open, close)
+
+percentual_corpo = corpo / amplitude * 100
+
+percentual_pavio_inferior =
+    pavio_inferior / amplitude * 100
+
+percentual_pavio_superior =
+    pavio_superior / amplitude * 100
+
+posicao_fechamento =
+    (close - low) / amplitude * 100
+
+candle_alta = close > open
+
+candle_baixa = close < open
+
+-- ==========================================
+-- 9. PROXIMIDADE DOS NIVEIS
+-- ==========================================
+
+zona_suporte =
+    low <= suporte + seguranca * proximidade
+
+zona_resistencia =
+    high >= resistencia - seguranca * proximidade
+
+-- ==========================================
+-- 10. REJEICAO DO FUNDO
+-- ==========================================
+
+rejeicao_compra =
+    zona_suporte
+    and close > suporte
+    and candle_alta
+    and percentual_pavio_inferior >= pavio_minimo
+    and percentual_corpo >= corpo_minimo
+    and posicao_fechamento >= fechamento
+
+-- ==========================================
+-- 11. REJEICAO DO TOPO
+-- ==========================================
+
+rejeicao_venda =
+    zona_resistencia
+    and close < resistencia
+    and candle_baixa
+    and percentual_pavio_superior >= pavio_minimo
+    and percentual_corpo >= corpo_minimo
+    and posicao_fechamento <= (100 - fechamento)
+
+-- ==========================================
+-- 12. PRESSAO COMPRADORA
+-- ==========================================
+
+pressao_compradora =
+    candle_alta
+    and percentual_corpo >= corpo_rompimento
+    and posicao_fechamento >= fechamento_rompimento
+    and percentual_pavio_superior <= pavio_contrario
+
+-- ==========================================
+-- 13. PRESSAO VENDEDORA
+-- ==========================================
+
+pressao_vendedora =
+    candle_baixa
+    and percentual_corpo >= corpo_rompimento
+    and posicao_fechamento <= (100 - fechamento_rompimento)
+    and percentual_pavio_inferior <= pavio_contrario
+
+-- ==========================================
+-- 14. DISTANCIA DO TOPO
+-- ==========================================
+
+distancia_topo = resistencia - close
+
+perto_topo =
+    distancia_topo >= 0
+    and distancia_topo <= seguranca * distancia_pressao
+
+-- ==========================================
+-- 15. DISTANCIA DO FUNDO
+-- ==========================================
+
+distancia_fundo = close - suporte
+
+perto_fundo =
+    distancia_fundo >= 0
+    and distancia_fundo <= seguranca * distancia_pressao
+
+-- ==========================================
+-- 16. POSSIVEL ROMPIMENTO DE TOPO
+-- ==========================================
+
+possivel_rompimento_alta =
+    perto_topo
+    and pressao_compradora
+
+-- ==========================================
+-- 17. POSSIVEL ROMPIMENTO DE FUNDO
+-- ==========================================
+
+possivel_rompimento_baixa =
+    perto_fundo
+    and pressao_vendedora
+
+-- ==========================================
+-- 18. ROMPIMENTO CONFIRMADO DE TOPO
+-- ==========================================
+
+rompimento_alta =
+    close > resistencia
+    and candle_alta
+    and percentual_corpo >= corpo_rompimento
+    and posicao_fechamento >= fechamento_rompimento
+
+-- ==========================================
+-- 19. ROMPIMENTO CONFIRMADO DE FUNDO
+-- ==========================================
+
+rompimento_baixa =
+    close < suporte
+    and candle_baixa
+    and percentual_corpo >= corpo_rompimento
+    and posicao_fechamento <= (100 - fechamento_rompimento)
+
+-- ==========================================
+-- 20. SINAIS DE REJEICAO
+-- ==========================================
+
+sinal_compra = rejeicao_compra
+
+sinal_venda = rejeicao_venda
+
+-- ==========================================
+-- 21. HISTORICO DE REJEICAO
+-- SOMENTE MARCADORES
+-- ==========================================
+
+plot_shape(
+    sinal_compra,
+    "REJEICAO DE SUPORTE",
+    shape_style.arrowup,
+    shape_size.large,
+    cor_compra,
+    shape_location.belowbar
+)
+
+plot_shape(
+    sinal_venda,
+    "REJEICAO DE RESISTENCIA",
+    shape_style.arrowdown,
+    shape_size.large,
+    cor_venda,
+    shape_location.abovebar
+)
+
+-- ==========================================
+-- 22. HISTORICO DE PRESSAO DE ALTA
+-- ==========================================
+
+plot_shape(
+    possivel_rompimento_alta,
+    "POSSIVEL ROMPIMENTO DE TOPO",
+    shape_style.triangleup,
+    shape_size.large,
+    cor_pressao_alta,
+    shape_location.abovebar
+)
+
+-- ==========================================
+-- 23. HISTORICO DE PRESSAO DE BAIXA
+-- ==========================================
+
+plot_shape(
+    possivel_rompimento_baixa,
+    "POSSIVEL ROMPIMENTO DE FUNDO",
+    shape_style.triangledown,
+    shape_size.large,
+    cor_pressao_baixa,
+    shape_location.belowbar
+)
+
+-- ==========================================
+-- 24. HISTORICO DE ROMPIMENTO DE ALTA
+-- ==========================================
+
+plot_shape(
+    rompimento_alta,
+    "TOPO ROMPIDO",
+    shape_style.arrowup,
+    shape_size.large,
+    cor_confirmacao_alta,
+    shape_location.abovebar
+)
+
+-- ==========================================
+-- 25. HISTORICO DE ROMPIMENTO DE BAIXA
+-- ==========================================
+
+plot_shape(
+    rompimento_baixa,
+    "FUNDO ROMPIDO",
+    shape_style.arrowdown,
+    shape_size.large,
+    cor_confirmacao_baixa,
+    shape_location.belowbar
+)
