@@ -1,0 +1,221 @@
+
+instrument {
+    name = "QMS EXTENDED TARGET RETRACEMENT 5S",
+    short_name = "QMS RETRACEMENT",
+    icon = "indicators:ATR",
+    overlay = true
+}
+
+-- ==========================================
+-- 1. CONFIGURACOES
+-- ==========================================
+
+input_group {
+    "PROJECAO",
+
+    periodo_atr = input(14, "Periodo ATR", input.integer, 5, 50),
+    periodo_estrutura = input(30, "Periodo estrutura", input.integer, 10, 100),
+    periodo_tendencia = input(5, "Periodo rapido", input.integer, 2, 20),
+    periodo_lento = input(13, "Periodo lento", input.integer, 3, 40),
+
+    fator_atr = input(2.5, "Alcance ATR", input.double, 1.0, 5.0),
+    fator_estrutura = input(0.8, "Peso estrutura", input.double, 0.1, 2.0),
+
+    limite_forca = input(35, "Forca minima", input.integer, 10, 90),
+
+    percentual_retracao = input(0.382, "Percentual retracao", input.double, 0.1, 0.8)
+}
+
+input_group {
+    "CORES",
+
+    cor_alta = input {
+        default = "#00C853",
+        type = input.color
+    },
+
+    cor_baixa = input {
+        default = "#F44336",
+        type = input.color
+    },
+
+    cor_retracao = input {
+        default = "#FF9800",
+        type = input.color
+    }
+}
+
+-- ==========================================
+-- 2. VOLATILIDADE
+-- ==========================================
+
+atr_valor = rma(tr, periodo_atr)
+
+-- ==========================================
+-- 3. DIRECAO
+-- ==========================================
+
+media_rapida = ema(close, periodo_tendencia)
+media_lenta = ema(close, periodo_lento)
+
+tendencia_alta = media_rapida > media_lenta
+tendencia_baixa = media_rapida < media_lenta
+
+-- ==========================================
+-- 4. FORCA DO MOVIMENTO
+-- ==========================================
+
+variacao = close - close[5]
+
+forca = 0
+
+if atr_valor > 0 then
+    forca = abs(variacao) / (atr_valor * 5) * 100
+end
+
+forca_alta =
+    variacao > 0 and
+    forca >= limite_forca
+
+forca_baixa =
+    variacao < 0 and
+    forca >= limite_forca
+
+-- ==========================================
+-- 5. ESTRUTURA
+-- ==========================================
+
+topo = highest(high[1], periodo_estrutura)
+fundo = lowest(low[1], periodo_estrutura)
+
+amplitude = topo - fundo
+
+-- ==========================================
+-- 6. ALVO ESTENDIDO
+-- ==========================================
+
+projecao_atr = atr_valor * fator_atr
+
+projecao_estrutura = amplitude * fator_estrutura
+
+alcance = projecao_atr
+
+if projecao_estrutura > projecao_atr then
+    alcance = projecao_estrutura
+end
+
+movimento_alta =
+    tendencia_alta and
+    forca_alta
+
+movimento_baixa =
+    tendencia_baixa and
+    forca_baixa
+
+-- ==========================================
+-- 7. MEMORIA DO ALVO
+-- ==========================================
+
+alvo_atual = alvo_atual[1]
+
+if movimento_alta then
+
+    alvo_atual = close + alcance
+
+elseif movimento_baixa then
+
+    alvo_atual = close - alcance
+
+end
+
+-- ==========================================
+-- 8. DISTANCIA DA RETRACAO
+-- ==========================================
+
+distancia_retracao =
+    atr_valor * fator_atr * percentual_retracao
+
+-- Considera tambem a estrutura do mercado
+
+distancia_estrutura =
+    amplitude * percentual_retracao
+
+if distancia_estrutura > distancia_retracao then
+    distancia_retracao = distancia_estrutura
+end
+
+-- ==========================================
+-- 9. PRECO ALVO DA RETRACAO
+-- ==========================================
+
+alvo_retracao_alta =
+    close - distancia_retracao
+
+alvo_retracao_baixa =
+    close + distancia_retracao
+
+-- ==========================================
+-- 10. MEMORIA DA RETRACAO
+-- ==========================================
+
+retracao_atual = retracao_atual[1]
+
+if movimento_alta then
+
+    retracao_atual = alvo_retracao_alta
+
+elseif movimento_baixa then
+
+    retracao_atual = alvo_retracao_baixa
+
+end
+
+-- ==========================================
+-- 11. CORES
+-- ==========================================
+
+cor_atual = cor_atual[1]
+
+if movimento_alta then
+
+    cor_atual = cor_alta
+
+elseif movimento_baixa then
+
+    cor_atual = cor_baixa
+
+end
+
+cor_recuo = cor_retracao
+
+if movimento_alta then
+
+    cor_recuo = cor_baixa
+
+elseif movimento_baixa then
+
+    cor_recuo = cor_alta
+
+end
+
+-- ==========================================
+-- 12. LINHA DO ALVO ESTENDIDO
+-- ==========================================
+
+plot(
+    alvo_atual,
+    "ALVO ESTENDIDO",
+    cor_atual,
+    3
+)
+
+-- ==========================================
+-- 13. LINHA DO PRECO ALVO DA RETRACAO
+-- ==========================================
+
+plot(
+    retracao_atual,
+    "ALVO RETRACAO",
+    cor_recuo,
+    3
+)
