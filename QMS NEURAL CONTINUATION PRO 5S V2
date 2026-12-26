@@ -1,0 +1,554 @@
+
+instrument {
+    name = "QMS NEURAL CONTINUATION PRO 5S V2",
+    short_name = "QMS NEURAL CONT V2",
+    icon = "indicators:ATR",
+    overlay = true
+}
+
+-- =====================================================
+-- 1. CONFIGURACOES
+-- =====================================================
+
+input_group {
+    "TENDENCIA",
+
+    periodo_rapido = input(5, "EMA rapida", input.integer, 2, 30),
+    periodo_lento = input(13, "EMA lenta", input.integer, 3, 50),
+    periodo_contexto = input(10, "SMA contexto", input.integer, 2, 50)
+}
+
+input_group {
+    "ESTRUTURA E VOLATILIDADE",
+
+    periodo_estrutura = input(20, "Periodo estrutural", input.integer, 5, 100),
+    periodo_atr = input(14, "Periodo ATR", input.integer, 5, 50)
+}
+
+input_group {
+    "RETRACAO E RETOMADA",
+
+    tolerancia_retracao = input(0.30, "Tolerancia retracao ATR", input.double, 0.05, 1.0),
+
+    corpo_minimo = input(40, "Corpo minimo (%)", input.integer, 10, 90),
+
+    fechamento_forte = input(70, "Fechamento forte (%)", input.integer, 50, 95)
+}
+
+input_group {
+    "FILTRO DE MERCADO LATERAL",
+
+    separacao_lateral = input(0.12, "Separacao EMA ATR", input.double, 0.01, 1.0),
+
+    inclinacao_lateral = input(0.05, "Inclinacao minima ATR", input.double, 0.01, 1.0)
+}
+
+input_group {
+    "FILTRO DE EXAUSTAO",
+
+    distancia_maxima = input(1.50, "Distancia maxima EMA ATR", input.double, 0.30, 4.0),
+
+    amplitude_maxima = input(2.20, "Amplitude maxima candle ATR", input.double, 1.0, 5.0),
+
+    pavio_exaustao = input(40, "Pavio de exaustao (%)", input.integer, 10, 90)
+}
+
+input_group {
+    "FILTRO DE REJEICAO",
+
+    pavio_contrario_maximo = input(35, "Pavio contrario maximo (%)", input.integer, 5, 90),
+
+    corpo_rejeicao = input(25, "Corpo minimo de retomada (%)", input.integer, 5, 90)
+}
+
+input_group {
+    "QUALIDADE DOS SINAIS",
+
+    pontuacao_minima = input(75, "Pontuacao minima", input.integer, 50, 100),
+
+    intervalo_sinais = input(3, "Intervalo entre sinais", input.integer, 1, 20),
+
+    espaco_minimo = input(0.15, "Espaco estrutural ATR", input.double, 0.05, 1.0)
+}
+
+input_group {
+    "CORES",
+
+    cor_alta = input {
+        default = "#00C853",
+        type = input.color
+    },
+
+    cor_baixa = input {
+        default = "#F44336",
+        type = input.color
+    },
+
+    cor_neutra = input {
+        default = "#808080",
+        type = input.color
+    },
+
+    cor_call = input {
+        default = "#00E5FF",
+        type = input.color
+    },
+
+    cor_put = input {
+        default = "#FF5722",
+        type = input.color
+    }
+}
+
+-- =====================================================
+-- 2. MEDIAS E TENDENCIA
+-- =====================================================
+
+ema_rapida = ema(close, periodo_rapido)
+ema_lenta = ema(close, periodo_lento)
+sma_contexto = sma(close, periodo_contexto)
+
+tendencia_alta =
+    ema_rapida > ema_lenta
+
+tendencia_baixa =
+    ema_rapida < ema_lenta
+
+inclinacao_alta =
+    ema_rapida > ema_rapida[3] and
+    ema_lenta > ema_lenta[3]
+
+inclinacao_baixa =
+    ema_rapida < ema_rapida[3] and
+    ema_lenta < ema_lenta[3]
+
+contexto_alta =
+    close > sma_contexto
+
+contexto_baixa =
+    close < sma_contexto
+
+-- =====================================================
+-- 3. VOLATILIDADE E PROTECAO
+-- =====================================================
+
+atr_atual = atr(periodo_atr)
+
+volatilidade = max(
+    atr_atual,
+    max(abs(close) * 0.00001, 0.0000001)
+)
+
+amplitude = max(
+    high - low,
+    0.0000001
+)
+
+corpo = abs(close - open)
+
+pavio_superior =
+    high - max(open, close)
+
+pavio_inferior =
+    min(open, close) - low
+
+percentual_corpo =
+    corpo / amplitude * 100
+
+percentual_pavio_superior =
+    pavio_superior / amplitude * 100
+
+percentual_pavio_inferior =
+    pavio_inferior / amplitude * 100
+
+posicao_fechamento =
+    (close - low) / amplitude * 100
+
+candle_alta = close > open
+candle_baixa = close < open
+
+-- =====================================================
+-- 4. FORCA DOS CANDLES
+-- =====================================================
+
+candle_forte_alta =
+    candle_alta and
+    percentual_corpo >= corpo_minimo and
+    posicao_fechamento >= fechamento_forte
+
+candle_forte_baixa =
+    candle_baixa and
+    percentual_corpo >= corpo_minimo and
+    posicao_fechamento <= (100 - fechamento_forte)
+
+-- =====================================================
+-- 5. MOMENTUM E PRESSAO
+-- =====================================================
+
+momentum_alta =
+    close > close[1] and
+    close[1] >= close[2]
+
+momentum_baixa =
+    close < close[1] and
+    close[1] <= close[2]
+
+pressao_alta =
+    candle_alta and
+    posicao_fechamento >= 65 and
+    percentual_corpo >= 30
+
+pressao_baixa =
+    candle_baixa and
+    posicao_fechamento <= 35 and
+    percentual_corpo >= 30
+
+-- =====================================================
+-- 6. DETECTOR DE MERCADO LATERAL
+-- =====================================================
+
+separacao_emas =
+    abs(ema_rapida - ema_lenta)
+
+inclinacao_rapida =
+    abs(ema_rapida - ema_rapida[3])
+
+inclinacao_lenta =
+    abs(ema_lenta - ema_lenta[3])
+
+mercado_lateral =
+    separacao_emas <= volatilidade * separacao_lateral and
+    inclinacao_rapida <= volatilidade * inclinacao_lateral and
+    inclinacao_lenta <= volatilidade * inclinacao_lateral
+
+mercado_direcional =
+    not mercado_lateral
+
+-- =====================================================
+-- 7. DISTANCIA DAS MEDIAS
+-- =====================================================
+
+distancia_alta =
+    close - ema_rapida
+
+distancia_baixa =
+    ema_rapida - close
+
+distancia_normal_alta =
+    distancia_alta >= 0 and
+    distancia_alta <= volatilidade * distancia_maxima
+
+distancia_normal_baixa =
+    distancia_baixa >= 0 and
+    distancia_baixa <= volatilidade * distancia_maxima
+
+-- =====================================================
+-- 8. DETECTOR DE EXAUSTAO
+-- =====================================================
+
+exaustao_alta =
+    (
+        distancia_alta > volatilidade * distancia_maxima
+    )
+    or
+    (
+        amplitude > volatilidade * amplitude_maxima and
+        percentual_pavio_superior >= pavio_exaustao
+    )
+
+exaustao_baixa =
+    (
+        distancia_baixa > volatilidade * distancia_maxima
+    )
+    or
+    (
+        amplitude > volatilidade * amplitude_maxima and
+        percentual_pavio_inferior >= pavio_exaustao
+    )
+
+-- =====================================================
+-- 9. FILTRO DE REJEICAO
+-- =====================================================
+
+rejeicao_contraria_alta =
+    percentual_pavio_superior <= pavio_contrario_maximo
+
+rejeicao_contraria_baixa =
+    percentual_pavio_inferior <= pavio_contrario_maximo
+
+-- =====================================================
+-- 10. RETRACAO SAUDAVEL
+-- =====================================================
+
+retracao_alta =
+    low <= ema_rapida +
+    volatilidade * tolerancia_retracao and
+
+    low >= ema_lenta -
+    volatilidade * 0.25 and
+
+    close > ema_rapida and
+    close > open
+
+retracao_baixa =
+    high >= ema_rapida -
+    volatilidade * tolerancia_retracao and
+
+    high <= ema_lenta +
+    volatilidade * 0.25 and
+
+    close < ema_rapida and
+    close < open
+
+-- =====================================================
+-- 11. RETOMADA
+-- =====================================================
+
+retomada_alta =
+    retracao_alta and
+    close > close[1] and
+    percentual_corpo >= corpo_rejeicao
+
+retomada_baixa =
+    retracao_baixa and
+    close < close[1] and
+    percentual_corpo >= corpo_rejeicao
+
+-- =====================================================
+-- 12. ESTRUTURA DE MERCADO
+-- =====================================================
+
+resistencia =
+    highest(high[1], periodo_estrutura)
+
+suporte =
+    lowest(low[1], periodo_estrutura)
+
+rompimento_alta =
+    close > resistencia and
+    candle_alta
+
+rompimento_baixa =
+    close < suporte and
+    candle_baixa
+
+distancia_resistencia =
+    resistencia - close
+
+distancia_suporte =
+    close - suporte
+
+espaco_alta =
+    (
+        distancia_resistencia >=
+        volatilidade * espaco_minimo
+    )
+    or rompimento_alta
+
+espaco_baixa =
+    (
+        distancia_suporte >=
+        volatilidade * espaco_minimo
+    )
+    or rompimento_baixa
+
+-- =====================================================
+-- 13. PADRAO DE CONTINUACAO
+-- =====================================================
+
+padrao_alta =
+    tendencia_alta and
+    inclinacao_alta and
+    contexto_alta and
+    close > ema_rapida and
+    (
+        momentum_alta or
+        retomada_alta or
+        rompimento_alta
+    )
+
+padrao_baixa =
+    tendencia_baixa and
+    inclinacao_baixa and
+    contexto_baixa and
+    close < ema_rapida and
+    (
+        momentum_baixa or
+        retomada_baixa or
+        rompimento_baixa
+    )
+
+-- =====================================================
+-- 14. PONTUACAO DE ALTA
+-- MAXIMO 100 PONTOS
+-- =====================================================
+
+pontos_alta =
+    iff(tendencia_alta, 15, 0) +
+    iff(inclinacao_alta, 15, 0) +
+    iff(contexto_alta, 10, 0) +
+    iff(candle_forte_alta, 10, 0) +
+    iff(momentum_alta, 10, 0) +
+    iff(pressao_alta, 10, 0) +
+    iff(retomada_alta, 15, 0) +
+    iff(rompimento_alta, 10, 0) +
+    iff(espaco_alta, 5, 0)
+
+-- =====================================================
+-- 15. PONTUACAO DE BAIXA
+-- MAXIMO 100 PONTOS
+-- =====================================================
+
+pontos_baixa =
+    iff(tendencia_baixa, 15, 0) +
+    iff(inclinacao_baixa, 15, 0) +
+    iff(contexto_baixa, 10, 0) +
+    iff(candle_forte_baixa, 10, 0) +
+    iff(momentum_baixa, 10, 0) +
+    iff(pressao_baixa, 10, 0) +
+    iff(retomada_baixa, 15, 0) +
+    iff(rompimento_baixa, 10, 0) +
+    iff(espaco_baixa, 5, 0)
+
+-- =====================================================
+-- 16. FILTRO INTELIGENTE FINAL
+-- =====================================================
+
+qualidade_alta =
+    padrao_alta and
+    pontos_alta >= pontuacao_minima and
+    pontos_alta > pontos_baixa and
+    mercado_direcional and
+    distancia_normal_alta and
+    not exaustao_alta and
+    rejeicao_contraria_alta and
+    espaco_alta
+
+qualidade_baixa =
+    padrao_baixa and
+    pontos_baixa >= pontuacao_minima and
+    pontos_baixa > pontos_alta and
+    mercado_direcional and
+    distancia_normal_baixa and
+    not exaustao_baixa and
+    rejeicao_contraria_baixa and
+    espaco_baixa
+
+-- =====================================================
+-- 17. CONTROLE DE INTERVALO DOS SINAIS
+-- =====================================================
+
+idade_sinal = make_series()
+
+idade_sinal:set(
+    iff(
+        idade_sinal[1] == nil,
+        intervalo_sinais,
+        min(
+            idade_sinal[1] + 1,
+            intervalo_sinais
+        )
+    )
+)
+
+pode_sinal =
+    idade_sinal[1] == nil or
+    idade_sinal[1] >= intervalo_sinais
+
+-- =====================================================
+-- 18. DETECCAO DA PRIMEIRA ATIVACAO
+-- =====================================================
+
+gatilho_alta =
+    qualidade_alta and
+    (
+        qualidade_alta[1] == false or
+        qualidade_alta[1] == nil
+    )
+
+gatilho_baixa =
+    qualidade_baixa and
+    (
+        qualidade_baixa[1] == false or
+        qualidade_baixa[1] == nil
+    )
+
+sinal_call =
+    gatilho_alta and
+    pode_sinal
+
+sinal_put =
+    gatilho_baixa and
+    pode_sinal
+
+-- =====================================================
+-- 19. ATUALIZACAO DA MEMORIA
+-- =====================================================
+
+if sinal_call or sinal_put then
+    idade_sinal:set(0)
+end
+
+-- =====================================================
+-- 20. CORES ADAPTATIVAS DAS MEDIAS
+-- =====================================================
+
+cor_tendencia =
+    iff(
+        tendencia_alta and inclinacao_alta and mercado_direcional,
+        cor_alta,
+        iff(
+            tendencia_baixa and inclinacao_baixa and mercado_direcional,
+            cor_baixa,
+            cor_neutra
+        )
+    )
+
+-- =====================================================
+-- 21. DESENHO DAS MEDIAS
+-- =====================================================
+
+plot(
+    ema_lenta,
+    "EMA LENTA - DIRECAO",
+    cor_tendencia,
+    3
+)
+
+plot(
+    ema_rapida,
+    "EMA RAPIDA - DIRECAO",
+    cor_tendencia,
+    2
+)
+
+-- =====================================================
+-- 22. SETAS CALL
+-- =====================================================
+
+plot_shape(
+    sinal_call,
+    "QMS CALL - CONTINUACAO",
+    shape_style.arrowup,
+    shape_size.large,
+    cor_call,
+    shape_location.belowbar
+)
+
+-- =====================================================
+-- 23. SETAS PUT
+-- =====================================================
+
+plot_shape(
+    sinal_put,
+    "QMS PUT - CONTINUACAO",
+    shape_style.arrowdown,
+    shape_size.large,
+    cor_put,
+    shape_location.abovebar
+)
+
+-- =====================================================
+-- FIM
+-- QMS NEURAL CONTINUATION PRO 5S V2
+-- =====================================================
