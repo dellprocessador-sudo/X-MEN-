@@ -1,0 +1,213 @@
+
+instrument {
+    name = "QMS ENTRY INTELLIGENCE PRO 5S V2",
+    short_name = "QMS ENTRY V2",
+    icon = "ATR",
+    overlay = true
+}
+
+--------------------------------------------------
+-- CONFIGURACOES
+--------------------------------------------------
+
+periodo_rapido = input(9, "EMA rapida", input.integer, 3, 20)
+
+periodo_lento = input(21, "EMA lenta", input.integer, 10, 50)
+
+periodo_atr = input(14, "Periodo ATR", input.integer, 5, 50)
+
+forca_minima = input(45, "Forca minima candle", input.integer, 20, 80)
+
+distancia_atr = input(0.50, "Distancia da linha", input.double, 0.10, 2.00, 0.10)
+
+--------------------------------------------------
+-- ATR E LINHA DIRECIONAL
+--------------------------------------------------
+
+atr_valor = rma(tr, periodo_atr)
+
+distancia = atr_valor * distancia_atr
+
+linha_superior = high + distancia
+
+linha_inferior = low - distancia
+
+--------------------------------------------------
+-- TENDENCIA
+--------------------------------------------------
+
+ema_rapida = ema(close, periodo_rapido)
+
+ema_lenta = ema(close, periodo_lento)
+
+alta = ema_rapida > ema_lenta
+
+baixa = ema_rapida < ema_lenta
+
+inclinacao_alta = ema_lenta > ema_lenta[3]
+
+inclinacao_baixa = ema_lenta < ema_lenta[3]
+
+--------------------------------------------------
+-- FORCA DOS CANDLES
+--------------------------------------------------
+
+amplitude = high - low
+
+corpo = abs(close - open)
+
+forca = 0
+
+posicao = 50
+
+if amplitude > 0 then
+    forca = corpo / amplitude * 100
+    posicao = (close - low) / amplitude * 100
+end
+
+candle_compra =
+    close > open and
+    forca >= forca_minima and
+    posicao >= 65
+
+candle_venda =
+    close < open and
+    forca >= forca_minima and
+    posicao <= 35
+
+--------------------------------------------------
+-- MOMENTUM
+--------------------------------------------------
+
+momentum_compra =
+    close > close[1] and
+    close[1] >= close[2]
+
+momentum_venda =
+    close < close[1] and
+    close[1] <= close[2]
+
+--------------------------------------------------
+-- ROMPIMENTO
+--------------------------------------------------
+
+rompimento_compra = close > high[1]
+
+rompimento_venda = close < low[1]
+
+--------------------------------------------------
+-- RETOMADA DA RETRACAO
+--------------------------------------------------
+
+retomada_compra =
+    close > ema_rapida and
+    close[1] <= ema_rapida[1] and
+    close > open
+
+retomada_venda =
+    close < ema_rapida and
+    close[1] >= ema_rapida[1] and
+    close < open
+
+--------------------------------------------------
+-- ANALISE DE COMPRA
+--------------------------------------------------
+
+compra_base =
+    alta and
+    inclinacao_alta and
+    candle_compra and
+    momentum_compra and
+    (rompimento_compra or retomada_compra)
+
+--------------------------------------------------
+-- ANALISE DE VENDA
+--------------------------------------------------
+
+venda_base =
+    baixa and
+    inclinacao_baixa and
+    candle_venda and
+    momentum_venda and
+    (rompimento_venda or retomada_venda)
+
+--------------------------------------------------
+-- SINAIS SEM REPETICAO
+--------------------------------------------------
+
+compra =
+    compra_base and
+    not compra_base[1]
+
+venda =
+    venda_base and
+    not venda_base[1]
+
+--------------------------------------------------
+-- LINHA DIRECIONAL
+-- APENAS UMA DIRECAO POR VEZ
+--------------------------------------------------
+
+direcao_compra =
+    alta and
+    inclinacao_alta and
+    not baixa
+
+direcao_venda =
+    baixa and
+    inclinacao_baixa and
+    not alta
+
+linha_verde = iff(
+    direcao_compra,
+    linha_superior,
+    nil
+)
+
+linha_vermelha = iff(
+    direcao_venda,
+    linha_inferior,
+    nil
+)
+
+plot(
+    linha_verde,
+    "LINHA VERDE",
+    "#00E676",
+    3
+)
+
+plot(
+    linha_vermelha,
+    "LINHA VERMELHA",
+    "#F44336",
+    3
+)
+
+--------------------------------------------------
+-- SETAS DE ENTRADA
+--------------------------------------------------
+
+plot_shape(
+    compra,
+    "COMPRA",
+    shape_style.arrowup,
+    shape_size.large,
+    "#00E676",
+    shape_location.belowbar,
+    0,
+    "COMPRA",
+    "#00E676"
+)
+
+plot_shape(
+    venda,
+    "VENDA",
+    shape_style.arrowdown,
+    shape_size.large,
+    "#F44336",
+    shape_location.abovebar,
+    0,
+    "VENDA",
+    "#F44336"
+)
