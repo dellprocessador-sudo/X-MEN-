@@ -1,0 +1,639 @@
+
+instrument {
+    name = "QMS FRACTAL NEURAL FUSION PRO 5S",
+    short_name = "QMS FRACTAL FUSION",
+    icon = "indicators:ATR",
+    overlay = true
+}
+
+-- =====================================================
+-- 1. CONFIGURACOES
+-- =====================================================
+
+input_group {
+    "FRACTAL",
+
+    periodo_fractal = input(5, "Fractal de candles", input.integer, 5, 5),
+    periodo_estrutura = input(30, "Estrutura", input.integer, 10, 100),
+    distancia_fractal = input(0.35, "Proximidade fractal ATR", input.double, 0.05, 1.5)
+}
+
+input_group {
+    "TENDENCIA",
+
+    periodo_rapido = input(5, "EMA rapida", input.integer, 2, 30),
+    periodo_lento = input(13, "EMA lenta", input.integer, 3, 50),
+    periodo_sma = input(10, "SMA contexto", input.integer, 2, 50)
+}
+
+input_group {
+    "FORCA E VOLATILIDADE",
+
+    periodo_atr = input(14, "Periodo ATR", input.integer, 5, 50),
+    corpo_minimo = input(35, "Corpo minimo (%)", input.integer, 10, 90),
+    fechamento_forte = input(65, "Fechamento forte (%)", input.integer, 50, 95),
+    forca_minima = input(30, "Forca minima", input.integer, 10, 90)
+}
+
+input_group {
+    "REVERSAO E CONTINUACAO",
+
+    pontuacao_minima = input(4, "Pontuacao minima", input.integer, 2, 6),
+    tolerancia_retracao = input(0.30, "Tolerancia retracao ATR", input.double, 0.05, 1.0),
+    movimento_confirmacao = input(0.50, "Confirmacao ATR", input.double, 0.10, 3.0),
+    intervalo_sinais = input(3, "Intervalo entre sinais", input.integer, 1, 20)
+}
+
+input_group {
+    "PROJECAO",
+
+    fator_alvo_atr = input(2.5, "Alvo ATR", input.double, 1.0, 5.0),
+    fator_estrutura = input(0.8, "Peso estrutural", input.double, 0.1, 2.0),
+    percentual_retracao = input(0.382, "Retracao projetada", input.double, 0.1, 0.8)
+}
+
+input_group {
+    "CORES",
+
+    cor_alta = input {
+        default = "#00C853",
+        type = input.color
+    },
+
+    cor_baixa = input {
+        default = "#F44336",
+        type = input.color
+    },
+
+    cor_neutra = input {
+        default = "#808080",
+        type = input.color
+    },
+
+    cor_fractal = input {
+        default = "#FFD700",
+        type = input.color
+    },
+
+    cor_retracao = input {
+        default = "#FF9800",
+        type = input.color
+    },
+
+    cor_alvo = input {
+        default = "#00B8D4",
+        type = input.color
+    }
+}
+
+-- =====================================================
+-- 2. MEDIAS E CONTEXTO
+-- =====================================================
+
+ema_rapida = ema(close, periodo_rapido)
+ema_lenta = ema(close, periodo_lento)
+sma_contexto = sma(close, periodo_sma)
+
+tendencia_alta =
+    ema_rapida > ema_lenta
+
+tendencia_baixa =
+    ema_rapida < ema_lenta
+
+inclinacao_alta =
+    ema_rapida > ema_rapida[3] and
+    ema_lenta > ema_lenta[3]
+
+inclinacao_baixa =
+    ema_rapida < ema_rapida[3] and
+    ema_lenta < ema_lenta[3]
+
+contexto_alta =
+    close > sma_contexto
+
+contexto_baixa =
+    close < sma_contexto
+
+separacao_ema =
+    abs(ema_rapida - ema_lenta)
+
+separacao_crescente =
+    separacao_ema > abs(ema_rapida[1] - ema_lenta[1])
+
+-- =====================================================
+-- 3. ATR E VOLATILIDADE
+-- =====================================================
+
+atr_atual = atr(periodo_atr)
+
+volatilidade = max(
+    atr_atual,
+    max(abs(close) * 0.00001, 0.0000001)
+)
+
+amplitude = max(
+    high - low,
+    0.0000001
+)
+
+corpo = abs(close - open)
+
+percentual_corpo =
+    corpo / amplitude * 100
+
+posicao_fechamento =
+    (close - low) / amplitude * 100
+
+candle_alta = close > open
+candle_baixa = close < open
+
+candle_forte_alta =
+    candle_alta and
+    percentual_corpo >= corpo_minimo and
+    posicao_fechamento >= fechamento_forte
+
+candle_forte_baixa =
+    candle_baixa and
+    percentual_corpo >= corpo_minimo and
+    posicao_fechamento <= (100 - fechamento_forte)
+
+-- =====================================================
+-- 4. FRACTAL DE CINCO CANDLES
+-- =====================================================
+
+fractal_topo =
+    high[2] > high[1] and
+    high[2] > high and
+    high[2] > high[3] and
+    high[2] > high[4]
+
+fractal_fundo =
+    low[2] < low[1] and
+    low[2] < low and
+    low[2] < low[3] and
+    low[2] < low[4]
+
+-- Memoria dos ultimos fractais confirmados
+
+memoria_topo_fractal = make_series()
+memoria_fundo_fractal = make_series()
+
+if fractal_topo then
+    memoria_topo_fractal:set(high[2])
+else
+    memoria_topo_fractal:set(memoria_topo_fractal[1])
+end
+
+if fractal_fundo then
+    memoria_fundo_fractal:set(low[2])
+else
+    memoria_fundo_fractal:set(memoria_fundo_fractal[1])
+end
+
+-- =====================================================
+-- 5. ESTRUTURA FRACTAL E SUPORTE/RESISTENCIA
+-- =====================================================
+
+resistencia_estrutura =
+    highest(high[1], periodo_estrutura)
+
+suporte_estrutura =
+    lowest(low[1], periodo_estrutura)
+
+resistencia = resistencia_estrutura
+suporte = suporte_estrutura
+
+if memoria_topo_fractal[1] ~= nil and
+   memoria_topo_fractal[1] > close then
+
+    resistencia = memoria_topo_fractal[1]
+
+end
+
+if memoria_fundo_fractal[1] ~= nil and
+   memoria_fundo_fractal[1] < close then
+
+    suporte = memoria_fundo_fractal[1]
+
+end
+
+distancia_resistencia =
+    resistencia - close
+
+distancia_suporte =
+    close - suporte
+
+perto_resistencia =
+    distancia_resistencia >= 0 and
+    distancia_resistencia <= volatilidade * distancia_fractal
+
+perto_suporte =
+    distancia_suporte >= 0 and
+    distancia_suporte <= volatilidade * distancia_fractal
+
+-- =====================================================
+-- 6. REJEICAO DE CANDLE
+-- =====================================================
+
+pavio_superior =
+    high - max(open, close)
+
+pavio_inferior =
+    min(open, close) - low
+
+percentual_pavio_superior =
+    pavio_superior / amplitude * 100
+
+percentual_pavio_inferior =
+    pavio_inferior / amplitude * 100
+
+rejeicao_topo =
+    percentual_pavio_superior >= 40 and
+    percentual_corpo <= 50 and
+    posicao_fechamento <= 40 and
+    candle_baixa
+
+rejeicao_fundo =
+    percentual_pavio_inferior >= 40 and
+    percentual_corpo <= 50 and
+    posicao_fechamento >= 60 and
+    candle_alta
+
+-- =====================================================
+-- 7. PRESSAO E MOMENTUM
+-- =====================================================
+
+momentum_alta =
+    close > close[1] and
+    close[1] >= close[2]
+
+momentum_baixa =
+    close < close[1] and
+    close[1] <= close[2]
+
+pressao_alta =
+    candle_forte_alta and
+    momentum_alta
+
+pressao_baixa =
+    candle_forte_baixa and
+    momentum_baixa
+
+variacao = close - close[5]
+
+forca_movimento = 0
+
+if volatilidade > 0 then
+    forca_movimento =
+        abs(variacao) / (volatilidade * 5) * 100
+end
+
+forca_alta =
+    variacao > 0 and
+    forca_movimento >= forca_minima
+
+forca_baixa =
+    variacao < 0 and
+    forca_movimento >= forca_minima
+
+-- =====================================================
+-- 8. ROMPIMENTOS FRACTAIS
+-- =====================================================
+
+rompimento_fractal_alta =
+    memoria_topo_fractal[1] ~= nil and
+    close > memoria_topo_fractal[1] and
+    candle_alta and
+    percentual_corpo >= corpo_minimo and
+    posicao_fechamento >= fechamento_forte
+
+rompimento_fractal_baixa =
+    memoria_fundo_fractal[1] ~= nil and
+    close < memoria_fundo_fractal[1] and
+    candle_baixa and
+    percentual_corpo >= corpo_minimo and
+    posicao_fechamento <= (100 - fechamento_forte)
+
+-- =====================================================
+-- 9. RETRACAO E RETOMADA
+-- =====================================================
+
+retracao_alta =
+    tendencia_alta and
+    low <= ema_rapida +
+    volatilidade * tolerancia_retracao and
+    close > ema_rapida and
+    candle_alta
+
+retracao_baixa =
+    tendencia_baixa and
+    high >= ema_rapida -
+    volatilidade * tolerancia_retracao and
+    close < ema_rapida and
+    candle_baixa
+
+retomada_alta =
+    retracao_alta and
+    close > close[1]
+
+retomada_baixa =
+    retracao_baixa and
+    close < close[1]
+
+-- =====================================================
+-- 10. PONTUACAO DE CONTINUACAO
+-- =====================================================
+
+pontos_continuacao_alta =
+    iff(tendencia_alta, 1, 0) +
+    iff(inclinacao_alta, 1, 0) +
+    iff(contexto_alta, 1, 0) +
+    iff(separacao_crescente, 1, 0) +
+    iff(pressao_alta, 1, 0) +
+    iff(rompimento_fractal_alta or retomada_alta, 1, 0)
+
+pontos_continuacao_baixa =
+    iff(tendencia_baixa, 1, 0) +
+    iff(inclinacao_baixa, 1, 0) +
+    iff(contexto_baixa, 1, 0) +
+    iff(separacao_crescente, 1, 0) +
+    iff(pressao_baixa, 1, 0) +
+    iff(rompimento_fractal_baixa or retomada_baixa, 1, 0)
+
+-- =====================================================
+-- 11. PONTUACAO DE REVERSAO
+-- =====================================================
+
+pontos_reversao_call =
+    iff(perto_suporte, 1, 0) +
+    iff(fractal_fundo, 1, 0) +
+    iff(rejeicao_fundo, 1, 0) +
+    iff(perda_forca_baixa, 1, 0) +
+    iff(contexto_baixa, 1, 0) +
+    iff(espaco_alta, 1, 0)
+
+pontos_reversao_put =
+    iff(perto_resistencia, 1, 0) +
+    iff(fractal_topo, 1, 0) +
+    iff(rejeicao_topo, 1, 0) +
+    iff(perda_forca_alta, 1, 0) +
+    iff(contexto_alta, 1, 0) +
+    iff(espaco_baixa, 1, 0)
+
+-- =====================================================
+-- 12. ESPACO PARA PROJECAO
+-- =====================================================
+
+distancia_alvo =
+    volatilidade * fator_alvo_atr
+
+amplitude_estrutura =
+    resistencia_estrutura - suporte_estrutura
+
+projecao_estrutura =
+    amplitude_estrutura * fator_estrutura
+
+alcance_alvo = distancia_alvo
+
+if projecao_estrutura > alcance_alvo then
+    alcance_alvo = projecao_estrutura
+end
+
+espaco_alta =
+    resistencia_estrutura <= close or
+    resistencia_estrutura - close >=
+    volatilidade * 1.5
+
+espaco_baixa =
+    suporte_estrutura >= close or
+    close - suporte_estrutura >=
+    volatilidade * 1.5
+
+-- =====================================================
+-- 13. CONFLUENCIA FINAL
+-- =====================================================
+
+setup_continuacao_call =
+    pontos_continuacao_alta >= pontuacao_minima and
+    tendencia_alta and
+    inclinacao_alta and
+    (retomada_alta or rompimento_fractal_alta)
+
+setup_continuacao_put =
+    pontos_continuacao_baixa >= pontuacao_minima and
+    tendencia_baixa and
+    inclinacao_baixa and
+    (retomada_baixa or rompimento_fractal_baixa)
+
+setup_reversao_call =
+    pontos_reversao_call >= pontuacao_minima and
+    perto_suporte and
+    rejeicao_fundo
+
+setup_reversao_put =
+    pontos_reversao_put >= pontuacao_minima and
+    perto_resistencia and
+    rejeicao_topo
+
+candidato_call =
+    (setup_continuacao_call and espaco_alta) or
+    setup_reversao_call
+
+candidato_put =
+    (setup_continuacao_put and espaco_baixa) or
+    setup_reversao_put
+
+-- =====================================================
+-- 14. CONFIRMACAO DE MOVIMENTO
+-- =====================================================
+
+confirmacao_call =
+    candidato_call and
+    close > close[1] and
+    close > open
+
+confirmacao_put =
+    candidato_put and
+    close < close[1] and
+    close < open
+
+-- =====================================================
+-- 15. CONTROLE DE SINAIS
+-- =====================================================
+
+memoria_intervalo = make_series()
+
+if memoria_intervalo[1] == nil then
+
+    memoria_intervalo:set(intervalo_sinais)
+
+else
+
+    memoria_intervalo:set(
+        min(
+            memoria_intervalo[1] + 1,
+            intervalo_sinais
+        )
+    )
+
+end
+
+pode_sinal =
+    memoria_intervalo[1] >= intervalo_sinais
+
+gatilho_call =
+    confirmacao_call and
+    not confirmacao_call[1]
+
+gatilho_put =
+    confirmacao_put and
+    not confirmacao_put[1]
+
+sinal_call =
+    gatilho_call and pode_sinal
+
+sinal_put =
+    gatilho_put and pode_sinal
+
+if sinal_call or sinal_put then
+    memoria_intervalo:set(0)
+end
+
+-- =====================================================
+-- 16. MEMORIA DOS ALVOS
+-- =====================================================
+
+alvo_atual = alvo_atual[1]
+retracao_atual = retracao_atual[1]
+direcao_alvo = direcao_alvo[1]
+
+if sinal_call then
+
+    alvo_atual = close + alcance_alvo
+
+    retracao_atual =
+        close - alcance_alvo * percentual_retracao
+
+    direcao_alvo = 1
+
+elseif sinal_put then
+
+    alvo_atual = close - alcance_alvo
+
+    retracao_atual =
+        close + alcance_alvo * percentual_retracao
+
+    direcao_alvo = -1
+
+end
+
+-- =====================================================
+-- 17. CORES DAS MEDIAS
+-- =====================================================
+
+cor_media = iff(
+    tendencia_alta and inclinacao_alta,
+    cor_alta,
+    iff(
+        tendencia_baixa and inclinacao_baixa,
+        cor_baixa,
+        cor_neutra
+    )
+)
+
+plot(
+    ema_lenta,
+    "EMA LENTA FRACTAL",
+    cor_media,
+    3
+)
+
+plot(
+    ema_rapida,
+    "EMA RAPIDA FRACTAL",
+    cor_media,
+    2
+)
+
+-- =====================================================
+-- 18. LINHAS ESTRUTURAIS
+-- =====================================================
+
+plot(
+    resistencia,
+    "RESISTENCIA FRACTAL",
+    cor_baixa,
+    2
+)
+
+plot(
+    suporte,
+    "SUPORTE FRACTAL",
+    cor_alta,
+    2
+)
+
+plot(
+    alvo_atual,
+    "ALVO ESTENDIDO",
+    cor_alvo,
+    2
+)
+
+plot(
+    retracao_atual,
+    "ALVO DE RETRACAO",
+    cor_retracao,
+    2
+)
+
+-- =====================================================
+-- 19. MARCADORES FRACTAIS
+-- =====================================================
+
+plot_shape(
+    fractal_topo,
+    "FRACTAL SUPERIOR CONFIRMADO",
+    shape_style.triangledown,
+    shape_size.small,
+    cor_fractal,
+    shape_location.abovebar,
+    -2
+)
+
+plot_shape(
+    fractal_fundo,
+    "FRACTAL INFERIOR CONFIRMADO",
+    shape_style.triangleup,
+    shape_size.small,
+    cor_fractal,
+    shape_location.belowbar,
+    -2
+)
+
+-- =====================================================
+-- 20. SINAIS FINAIS
+-- =====================================================
+
+plot_shape(
+    sinal_call,
+    "QMS FRACTAL CALL",
+    shape_style.arrowup,
+    shape_size.large,
+    cor_alta,
+    shape_location.belowbar
+)
+
+plot_shape(
+    sinal_put,
+    "QMS FRACTAL PUT",
+    shape_style.arrowdown,
+    shape_size.large,
+    cor_baixa,
+    shape_location.abovebar
+)
+
+-- =====================================================
+-- FIM
+-- QMS FRACTAL NEURAL FUSION PRO 5S
+-- =====================================================
