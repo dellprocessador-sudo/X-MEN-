@@ -1,0 +1,825 @@
+
+instrument {
+    name = "QMS SMART ENTRY HUMAN LSMA 200 CLEAN V2",
+    short_name = "QMS HUMAN LSMA V2",
+    overlay = true,
+    icon = "indicators:MA"
+}
+
+-- =========================================
+-- 1. SUPORTE E RESISTENCIA
+-- =========================================
+
+input_group {
+    "SUPORTE E RESISTENCIA",
+
+    support_color = input {
+        default = "#00C853",
+        type = input.color
+    },
+
+    resistance_color = input {
+        default = "#F44336",
+        type = input.color
+    },
+
+    line_width = input {
+        default = 2,
+        type = input.line_width
+    }
+}
+
+-- =========================================
+-- 2. TENDENCIA EMA 5 / 13
+-- =========================================
+
+input_group {
+    "TENDENCIA",
+
+    ema_fast_period = input(5, "EMA Rapida", input.integer, 1, 100),
+
+    ema_slow_period = input(13, "EMA Lenta", input.integer, 2, 200)
+}
+
+-- =========================================
+-- 3. MEDIAS ESTRUTURAIS
+-- =========================================
+
+input_group {
+    "MEDIAS ESTRUTURAIS",
+
+    show_ema_lines = input(true, "Mostrar EMAs", input.boolean),
+
+    ema_3_color = input {
+        default = "#FFD600",
+        type = input.color
+    },
+
+    ema_30_color = input {
+        default = "#00BCD4",
+        type = input.color
+    },
+
+    ema_60_color = input {
+        default = "#2196F3",
+        type = input.color
+    },
+
+    ema_200_color = input {
+        default = "#F44336",
+        type = input.color
+    }
+}
+
+-- =========================================
+-- 4. LSMA 200
+-- =========================================
+
+input_group {
+    "LSMA 200",
+
+    show_lsma = input(true, "Mostrar LSMA", input.boolean),
+
+    lsma_period = input(200, "Periodo LSMA", input.integer, 2, 500),
+
+    show_price_cross = input(true, "Mostrar cruzamento do preco", input.boolean),
+
+    lsma_positive_color = input {
+        default = "#00C853",
+        type = input.color
+    },
+
+    lsma_negative_color = input {
+        default = "#F44336",
+        type = input.color
+    },
+
+    lsma_neutral_color = input {
+        default = "#808080",
+        type = input.color
+    }
+}
+
+-- =========================================
+-- 5. PERCEPCAO HUMANA
+-- =========================================
+
+input_group {
+    "PERCEPCAO DO MERCADO",
+
+    perception_period = input(8, "Media de amplitude", input.integer, 2, 50),
+
+    impulse_factor = input(1.20, "Fator de impulso", input.double, 0.5, 3.0),
+
+    weak_body_limit = input(65, "Limite corpo retracao %", input.integer, 10, 100),
+
+    rejection_limit = input(40, "Pavio minimo rejeicao %", input.integer, 10, 90),
+
+    hesitation_limit = input(25, "Limite corpo hesitacao %", input.integer, 5, 60)
+}
+
+-- =========================================
+-- 6. FORCA DOS CANDLES
+-- =========================================
+
+input_group {
+    "FORCA DOS CANDLES",
+
+    minimum_body = input(35, "Corpo minimo %", input.integer, 1, 100),
+
+    closing_strength = input(65, "Forca fechamento %", input.integer, 50, 100)
+}
+
+-- =========================================
+-- 7. ENTRADAS
+-- =========================================
+
+input_group {
+    "ENTRADAS",
+
+    show_entries = input(true, "Mostrar entradas", input.boolean),
+
+    buy_color = input {
+        default = "#FFD600",
+        type = input.color
+    },
+
+    sell_color = input {
+        default = "#9C27B0",
+        type = input.color
+    }
+}
+
+-- =========================================
+-- 8. EMA 5 / 13
+-- =========================================
+
+local ema_fast = ema(close, ema_fast_period)
+local ema_slow = ema(close, ema_slow_period)
+
+local trend_up =
+    ema_fast > ema_slow and
+    ema_fast > ema_fast[1]
+
+local trend_down =
+    ema_fast < ema_slow and
+    ema_fast < ema_fast[1]
+
+-- =========================================
+-- 9. EMAS 3 / 30 / 60 / 200
+-- =========================================
+
+local ema_3 = ema(close, 3)
+local ema_30 = ema(close, 30)
+local ema_60 = ema(close, 60)
+local ema_200 = ema(close, 200)
+
+if show_ema_lines then
+
+    plot(ema_3, "EMA 3", ema_3_color, 1)
+
+    plot(ema_30, "EMA 30", ema_30_color, 2)
+
+    plot(ema_60, "EMA 60", ema_60_color, 2)
+
+    plot(ema_200, "EMA 200", ema_200_color, 3)
+
+end
+
+-- =========================================
+-- 10. LSMA 200
+-- =========================================
+
+local lsma_200 = linreg(close, lsma_period, 0)
+
+local lsma_positive =
+    lsma_200 > lsma_200[1]
+
+local lsma_negative =
+    lsma_200 < lsma_200[1]
+
+local lsma_color =
+    iff(
+        lsma_positive,
+        lsma_positive_color,
+        iff(
+            lsma_negative,
+            lsma_negative_color,
+            lsma_neutral_color
+        )
+    )
+
+if show_lsma then
+
+    plot(
+        lsma_200,
+        "LSMA 200",
+        lsma_color,
+        3
+    )
+
+end
+
+-- =========================================
+-- 11. CRUZAMENTO PRECO / LSMA
+-- =========================================
+
+local price_cross_lsma_up =
+    close > lsma_200 and
+    close[1] <= lsma_200[1]
+
+local price_cross_lsma_down =
+    close < lsma_200 and
+    close[1] >= lsma_200[1]
+
+if show_price_cross then
+
+    plot_shape(
+        price_cross_lsma_up,
+        "PRECO CRUZOU LSMA PARA CIMA",
+        shape_style.triangleup,
+        shape_size.small,
+        lsma_positive_color,
+        shape_location.belowbar,
+        0,
+        "P+LSMA"
+    )
+
+    plot_shape(
+        price_cross_lsma_down,
+        "PRECO CRUZOU LSMA PARA BAIXO",
+        shape_style.triangledown,
+        shape_size.small,
+        lsma_negative_color,
+        shape_location.abovebar,
+        0,
+        "P-LSMA"
+    )
+
+end
+
+-- =========================================
+-- 12. ALINHAMENTO DAS MEDIAS
+-- =========================================
+
+local bullish_alignment =
+    ema_3 > ema_30 and
+    ema_30 > ema_60 and
+    ema_60 > ema_200
+
+local bearish_alignment =
+    ema_3 < ema_30 and
+    ema_30 < ema_60 and
+    ema_60 < ema_200
+
+-- =========================================
+-- 13. ANATOMIA DOS CANDLES
+-- =========================================
+
+local candle_range = high - low
+
+local candle_body = close - open
+
+local absolute_body =
+    iff(
+        candle_body >= 0,
+        candle_body,
+        -candle_body
+    )
+
+local upper_wick =
+    high - iff(close > open, close, open)
+
+local lower_wick =
+    iff(close < open, close, open) - low
+
+local valid_range = candle_range > 0
+
+local average_range =
+    ema(candle_range, perception_period)
+
+local body_percentage =
+    iff(
+        valid_range,
+        absolute_body / candle_range * 100,
+        0
+    )
+
+local close_position =
+    iff(
+        valid_range,
+        (close - low) / candle_range * 100,
+        50
+    )
+
+-- =========================================
+-- 14. FORCA COMPRADORA E VENDEDORA
+-- =========================================
+
+local bullish_strength =
+    valid_range and
+    candle_body > 0 and
+    body_percentage >= minimum_body and
+    close_position >= closing_strength
+
+local bearish_strength =
+    valid_range and
+    candle_body < 0 and
+    body_percentage >= minimum_body and
+    close_position <= (100 - closing_strength)
+
+-- =========================================
+-- 15. IMPULSO
+-- =========================================
+
+local bullish_impulse =
+    valid_range and
+    average_range > 0 and
+    candle_body > 0 and
+    candle_range >= average_range * impulse_factor and
+    bullish_strength
+
+local bearish_impulse =
+    valid_range and
+    average_range > 0 and
+    candle_body < 0 and
+    candle_range >= average_range * impulse_factor and
+    bearish_strength
+
+-- =========================================
+-- 16. REJEICAO
+-- =========================================
+
+local bullish_rejection =
+    valid_range and
+    lower_wick >= candle_range * rejection_limit / 100 and
+    close_position >= 60
+
+local bearish_rejection =
+    valid_range and
+    upper_wick >= candle_range * rejection_limit / 100 and
+    close_position <= 40
+
+-- =========================================
+-- 17. RETRACAO
+-- =========================================
+
+local weak_bull_pullback =
+    trend_up and
+    candle_body < 0 and
+    average_range > 0 and
+    absolute_body <= average_range * weak_body_limit / 100
+
+local weak_bear_pullback =
+    trend_down and
+    candle_body > 0 and
+    average_range > 0 and
+    absolute_body <= average_range * weak_body_limit / 100
+
+-- =========================================
+-- 18. HESITACAO
+-- =========================================
+
+local candle_overlap =
+    iff(high < high[1], high, high[1]) -
+    iff(low > low[1], low, low[1])
+
+local positive_overlap =
+    iff(candle_overlap > 0, candle_overlap, 0)
+
+local hesitation =
+    valid_range and
+    body_percentage <= hesitation_limit and
+    positive_overlap >= candle_range * 0.50
+
+-- =========================================
+-- 19. MEMORIA DOS IMPULSOS
+-- =========================================
+
+local bull_impulse_memory = make_series()
+local bear_impulse_memory = make_series()
+
+if get_value(close) then
+
+    bull_impulse_memory:set(
+        iff(
+            bullish_impulse,
+            1,
+            iff(
+                bearish_impulse or not trend_up,
+                0,
+                bull_impulse_memory[1]
+            )
+        )
+    )
+
+    bear_impulse_memory:set(
+        iff(
+            bearish_impulse,
+            1,
+            iff(
+                bullish_impulse or not trend_down,
+                0,
+                bear_impulse_memory[1]
+            )
+        )
+    )
+
+end
+
+-- =========================================
+-- 20. PERCEPCAO COMPORTAMENTAL
+-- =========================================
+
+local buy_observing =
+    trend_up and bullish_impulse
+
+local sell_observing =
+    trend_down and bearish_impulse
+
+local buy_behavior =
+    trend_up and
+    bull_impulse_memory[1] == 1 and
+    (
+        weak_bull_pullback or
+        bullish_rejection or
+        hesitation
+    )
+
+local sell_behavior =
+    trend_down and
+    bear_impulse_memory[1] == 1 and
+    (
+        weak_bear_pullback or
+        bearish_rejection or
+        hesitation
+    )
+
+-- =========================================
+-- 21. MEMORIA DA PREPARACAO
+-- =========================================
+
+local buy_perception_memory = make_series()
+local sell_perception_memory = make_series()
+
+local buy_preparing =
+    buy_behavior and
+    not (buy_perception_memory[1] == 1)
+
+local sell_preparing =
+    sell_behavior and
+    not (sell_perception_memory[1] == 1)
+
+if get_value(close) then
+
+    buy_perception_memory:set(
+        iff(
+            not trend_up,
+            0,
+            iff(buy_behavior, 1, 0)
+        )
+    )
+
+    sell_perception_memory:set(
+        iff(
+            not trend_down,
+            0,
+            iff(sell_behavior, 1, 0)
+        )
+    )
+
+end
+
+-- =========================================
+-- 22. TOPOS E FUNDOS
+-- =========================================
+
+local top_pivot =
+    high[2] > high[1] and
+    high[2] >= high and
+    high[2] > high[3] and
+    high[2] >= high[4]
+
+local bottom_pivot =
+    low[2] < low[1] and
+    low[2] <= low and
+    low[2] < low[3] and
+    low[2] <= low[4]
+
+local last_top = make_series()
+local last_bottom = make_series()
+
+local previous_top = last_top[1]
+local previous_bottom = last_bottom[1]
+
+local higher_top =
+    top_pivot and
+    get_value(previous_top) and
+    high[2] > previous_top
+
+local lower_top =
+    top_pivot and
+    get_value(previous_top) and
+    high[2] < previous_top
+
+local higher_bottom =
+    bottom_pivot and
+    get_value(previous_bottom) and
+    low[2] > previous_bottom
+
+local lower_bottom =
+    bottom_pivot and
+    get_value(previous_bottom) and
+    low[2] < previous_bottom
+
+if get_value(high[2]) then
+
+    last_top:set(
+        iff(top_pivot, high[2], previous_top)
+    )
+
+end
+
+if get_value(low[2]) then
+
+    last_bottom:set(
+        iff(bottom_pivot, low[2], previous_bottom)
+    )
+
+end
+
+-- =========================================
+-- 23. SUPORTE E RESISTENCIA
+-- =========================================
+
+local support_series = make_series()
+local resistance_series = make_series()
+
+if get_value(low[2]) then
+
+    support_series:set(
+        iff(
+            bottom_pivot,
+            low[2],
+            support_series[1]
+        )
+    )
+
+end
+
+if get_value(high[2]) then
+
+    resistance_series:set(
+        iff(
+            top_pivot,
+            high[2],
+            resistance_series[1]
+        )
+    )
+
+end
+
+plot(
+    support_series,
+    "SUPORTE",
+    support_color,
+    line_width
+)
+
+plot(
+    resistance_series,
+    "RESISTENCIA",
+    line_width
+)
+
+-- =========================================
+-- 24. MEMORIA DAS ENTRADAS
+-- =========================================
+
+local buy_stage = make_series()
+local sell_stage = make_series()
+
+local buy_level = make_series()
+local sell_level = make_series()
+
+-- =========================================
+-- 25. PREPARACAO ESTRUTURAL
+-- =========================================
+
+local buy_setup =
+    higher_bottom and
+    trend_up and
+    get_value(previous_top)
+
+local sell_setup =
+    lower_top and
+    trend_down and
+    get_value(previous_bottom)
+
+-- =========================================
+-- 26. ROMPIMENTOS
+-- =========================================
+
+local buy_breakout =
+    buy_stage[1] == 1 and
+    get_value(buy_level[1]) and
+    trend_up and
+    close > buy_level[1]
+
+local sell_breakout =
+    sell_stage[1] == 1 and
+    get_value(sell_level[1]) and
+    trend_down and
+    close < sell_level[1]
+
+-- =========================================
+-- 27. RETESTES
+-- =========================================
+
+local buy_retest =
+    buy_stage[1] == 2 and
+    get_value(buy_level[1]) and
+    trend_up and
+    low <= buy_level[1] and
+    close > buy_level[1] and
+    bullish_strength
+
+local sell_retest =
+    sell_stage[1] == 2 and
+    get_value(sell_level[1]) and
+    trend_down and
+    high >= sell_level[1] and
+    close < sell_level[1] and
+    bearish_strength
+
+-- =========================================
+-- 28. CONFIRMACAO COMPORTAMENTAL
+-- =========================================
+
+local buy_behavior_confirm =
+    bullish_strength and
+    (
+        bullish_rejection or
+        (
+            average_range > 0 and
+            candle_body >= average_range * 0.35
+        )
+    )
+
+local sell_behavior_confirm =
+    bearish_strength and
+    (
+        bearish_rejection or
+        (
+            average_range > 0 and
+            -candle_body >= average_range * 0.35
+        )
+    )
+
+-- =========================================
+-- 29. INVALIDACAO
+-- =========================================
+
+local buy_invalid =
+    buy_stage[1] > 0 and
+    (
+        not trend_up or
+        lower_bottom or
+        (
+            buy_stage[1] == 2 and
+            get_value(buy_level[1]) and
+            close < buy_level[1]
+        )
+    )
+
+local sell_invalid =
+    sell_stage[1] > 0 and
+    (
+        not trend_down or
+        higher_top or
+        (
+            sell_stage[1] == 2 and
+            get_value(sell_level[1]) and
+            close > sell_level[1]
+        )
+    )
+
+-- =========================================
+-- 30. ENTRADAS FINAIS
+-- =========================================
+
+local buy_entry =
+    buy_retest and
+    buy_behavior_confirm and
+    not sell_retest
+
+local sell_entry =
+    sell_retest and
+    sell_behavior_confirm and
+    not buy_retest
+
+-- =========================================
+-- 31. ATUALIZACAO DA MEMORIA
+-- =========================================
+
+if get_value(close) then
+
+    buy_level:set(
+        iff(
+            buy_setup,
+            previous_top,
+            buy_level[1]
+        )
+    )
+
+    sell_level:set(
+        iff(
+            sell_setup,
+            previous_bottom,
+            sell_level[1]
+        )
+    )
+
+    buy_stage:set(
+        iff(
+            buy_entry or buy_invalid,
+            0,
+            iff(
+                buy_breakout,
+                2,
+                iff(
+                    buy_setup,
+                    1,
+                    buy_stage[1]
+                )
+            )
+        )
+    )
+
+    sell_stage:set(
+        iff(
+            sell_entry or sell_invalid,
+            0,
+            iff(
+                sell_breakout,
+                2,
+                iff(
+                    sell_setup,
+                    1,
+                    sell_stage[1]
+                )
+            )
+        )
+    )
+
+end
+
+-- =========================================
+-- 32. PINTURA E ENTRADAS
+-- =========================================
+
+local candle_color =
+    iff(
+        show_entries and buy_entry,
+        buy_color,
+        iff(
+            show_entries and sell_entry,
+            sell_color,
+            na
+        )
+    )
+
+plot_candle(
+    open,
+    high,
+    low,
+    close,
+    "QMS HUMAN LSMA",
+    candle_color
+)
+
+if show_entries then
+
+    plot_shape(
+        buy_entry,
+        "COMPRA CONFIRMADA",
+        shape_style.triangleup,
+        shape_size.small,
+        buy_color,
+        shape_location.belowbar,
+        0,
+        "COMPRA"
+    )
+
+    plot_shape(
+        sell_entry,
+        "VENDA CONFIRMADA",
+        shape_style.triangledown,
+        shape_size.small,
+        sell_color,
+        shape_location.abovebar,
+        0,
+        "VENDA"
+    )
+
+end
