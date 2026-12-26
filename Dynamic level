@@ -1,0 +1,97 @@
+
+instrument {
+    name = "QMS DYNAMIC LEVEL CLEAN 5S V2",
+    short_name = "QMS LEVEL CLEAN V2",
+    icon = "indicators:ATR",
+    overlay = true
+}
+
+-- =====================================
+-- CONFIGURACOES
+-- =====================================
+
+input_group {
+    "ESTRUTURA",
+
+    periodo_busca = input(30, "Historico de busca", input.integer, 5, 200),
+    periodo_atr = input(14, "Periodo ATR", input.integer, 5, 50)
+}
+
+input_group {
+    "CORES",
+
+    cor_resistencia = input {
+        default = "#F44336",
+        type = input.color
+    },
+
+    cor_suporte = input {
+        default = "#00C853",
+        type = input.color
+    }
+}
+
+-- =====================================
+-- CALCULO DOS NIVEIS
+-- =====================================
+
+atr_atual = atr(periodo_atr)
+
+-- Maior topo do historico anterior
+topo_historico =
+    highest(high[1], periodo_busca)
+
+-- Menor fundo do historico anterior
+fundo_historico =
+    lowest(low[1], periodo_busca)
+
+-- =====================================
+-- FILTRO DE POSICAO
+-- =====================================
+
+resistencia_valida =
+    topo_historico > close
+
+suporte_valido =
+    fundo_historico < close
+
+-- =====================================
+-- NIVEIS DINAMICOS
+-- =====================================
+
+resistencia_ativa =
+    iff(
+        resistencia_valida,
+        topo_historico,
+        nil
+    )
+
+suporte_ativo =
+    iff(
+        suporte_valido,
+        fundo_historico,
+        nil
+    )
+
+-- =====================================
+-- PLOTAGEM LIMPA
+-- =====================================
+
+plot(
+    resistencia_ativa,
+    "RESISTENCIA MAIS PROXIMA",
+    cor_resistencia,
+    2
+)
+
+plot(
+    suporte_ativo,
+    "SUPORTE MAIS PROXIMO",
+    cor_suporte,
+    2
+)
+
+-- =====================================
+-- FIM
+-- QMS DYNAMIC LEVEL CLEAN 5S V2
+-- =====================================
